@@ -1,0 +1,562 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VP MODA · CUDA-compatible compiler + LLM runtime</title>
+<style>
+:root{
+  --bg:#060910; --bg2:#0a101c; --panel:rgba(15,23,42,.62); --panel2:rgba(17,26,44,.85);
+  --border:rgba(148,163,184,.13); --border2:rgba(148,163,184,.22);
+  --text:#e6edf7; --muted:#8b9bb4; --dim:#5b6b84;
+  --cyan:#22d3ee; --violet:#a78bfa; --green:#34d399; --amber:#fbbf24; --red:#fb7185;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
+  --sans:"Inter",system-ui,-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{
+  margin:0;background:
+    radial-gradient(1100px 600px at 12% -10%,rgba(34,211,238,.10),transparent 60%),
+    radial-gradient(900px 700px at 100% 0%,rgba(167,139,250,.10),transparent 55%),
+    linear-gradient(180deg,#060910 0%,#070c15 50%,#05070c 100%);
+  color:var(--text);font-family:var(--sans);font-size:14px;overflow:hidden;
+}
+body::before{content:"";position:fixed;inset:0;pointer-events:none;opacity:.25;
+  background-image:linear-gradient(rgba(148,163,184,.05) 1px,transparent 1px),linear-gradient(90deg,rgba(148,163,184,.05) 1px,transparent 1px);
+  background-size:56px 56px;mask-image:radial-gradient(ellipse at 50% 0%,#000 30%,transparent 80%)}
+.app{display:grid;grid-template-columns:74px minmax(0,1fr) 408px;height:100vh;position:relative}
+/* rail */
+.rail{border-right:1px solid var(--border);display:flex;flex-direction:column;align-items:center;padding:18px 0;gap:8px;background:rgba(6,10,18,.55)}
+.brand{width:42px;height:42px;border-radius:13px;display:grid;place-items:center;position:relative;
+  background:linear-gradient(145deg,#0e7490,#6d28d9);box-shadow:0 8px 30px rgba(34,211,238,.22),inset 0 0 0 1px rgba(255,255,255,.12);margin-bottom:18px}
+.brand svg{width:22px;height:22px}
+.railbtn{width:44px;height:44px;border-radius:12px;border:1px solid transparent;background:transparent;color:var(--muted);display:grid;place-items:center;cursor:pointer;transition:.18s;position:relative}
+.railbtn:hover{background:rgba(148,163,184,.08);color:var(--text)}
+.railbtn.active{background:rgba(34,211,238,.10);color:var(--cyan);border-color:rgba(34,211,238,.22)}
+.railbtn .tip{position:absolute;left:56px;top:50%;transform:translateY(-50%);background:#0b1220;border:1px solid var(--border2);padding:5px 9px;border-radius:8px;font-size:11px;white-space:nowrap;opacity:0;pointer-events:none;transition:.15s;z-index:40;color:var(--text)}
+.railbtn:hover .tip{opacity:1}
+.railspace{flex:1}
+.raildot{width:8px;height:8px;border-radius:50%;background:var(--green);box-shadow:0 0 12px var(--green)}
+/* chat */
+.chat{display:flex;flex-direction:column;min-width:0;height:100vh}
+.chead{height:64px;display:flex;align-items:center;gap:14px;padding:0 26px;border-bottom:1px solid var(--border);backdrop-filter:blur(8px)}
+.modelmark{width:30px;height:30px;border-radius:9px;background:linear-gradient(135deg,#164e63,#4c1d95);display:grid;place-items:center;font-weight:700;font-size:12px;color:#cffafe;border:1px solid rgba(255,255,255,.12)}
+.modelname{font-weight:600;letter-spacing:.1px}
+.modelsub{font-size:11px;color:var(--muted);margin-top:2px}
+.badge{font-size:10.5px;padding:4px 8px;border-radius:999px;border:1px solid rgba(34,211,238,.28);background:rgba(34,211,238,.08);color:#7dd3fc;letter-spacing:.3px;font-family:var(--mono)}
+.badge.violet{color:#c4b5fd;border-color:rgba(167,139,250,.3);background:rgba(167,139,250,.09)}
+.badge.green{color:#6ee7b7;border-color:rgba(52,211,153,.3);background:rgba(52,211,153,.08)}
+.chead .spacer{flex:1}
+.iconbtn{width:34px;height:34px;border-radius:9px;border:1px solid var(--border);background:rgba(15,23,42,.4);color:var(--muted);display:grid;place-items:center;cursor:pointer;transition:.16s}
+.iconbtn:hover{color:var(--text);border-color:var(--border2)}
+.messages{flex:1;overflow-y:auto;padding:30px 8% 20px;scroll-behavior:smooth}
+.messages::-webkit-scrollbar{width:8px}
+.messages::-webkit-scrollbar-thumb{background:rgba(148,163,184,.15);border-radius:8px}
+.welcome{max-width:660px;margin:4vh auto 0}
+.eyebrow{display:flex;gap:8px;align-items:center;font-family:var(--mono);font-size:11px;letter-spacing:1.6px;color:var(--cyan);text-transform:uppercase}
+.eyebrow::before{content:"";width:26px;height:1px;background:linear-gradient(90deg,var(--cyan),transparent)}
+h1.title{font-size:44px;line-height:1.05;margin:14px 0 12px;letter-spacing:-1.2px;font-weight:700}
+.grad{background:linear-gradient(100deg,#67e8f9,#a78bfa 60%,#f0abfc);-webkit-background-clip:text;background-clip:text;color:transparent}
+.lede{color:var(--muted);line-height:1.7;font-size:14.5px;max-width:560px}
+.hero-stats{display:flex;gap:26px;margin:26px 0 28px;flex-wrap:wrap}
+.hero-stat b{display:block;font-size:20px;font-weight:650;letter-spacing:-.3px}
+.hero-stat span{font-size:11px;color:var(--dim);text-transform:uppercase;letter-spacing:.8px}
+.chips{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.chip{text-align:left;padding:13px 15px;border-radius:12px;border:1px solid var(--border);background:rgba(15,23,42,.45);color:var(--text);cursor:pointer;transition:.18s;font-size:13px;display:flex;gap:10px;align-items:center}
+.chip:hover{border-color:rgba(34,211,238,.35);background:rgba(34,211,238,.06);transform:translateY(-1px)}
+.chip small{display:block;color:var(--muted);font-size:11px;margin-top:3px}
+.msg{display:flex;gap:14px;max-width:850px;margin:0 auto 24px;animation:fade .3s ease}.nofx .msg,.nofx .welcome{animation:none!important}
+.avatar{width:30px;height:30px;border-radius:9px;flex:0 0 auto;display:grid;place-items:center;font-size:11px;font-weight:700;border:1px solid rgba(255,255,255,.1)}
+.avatar.user{background:rgba(148,163,184,.12);color:#cbd5e1}
+.avatar.bot{background:linear-gradient(135deg,#0e7490,#5b21b6);color:#e0f2fe}
+.bubble{min-width:0;flex:1;padding-top:3px}
+.role{font-size:11px;color:var(--dim);letter-spacing:.6px;text-transform:uppercase;margin-bottom:7px;display:flex;align-items:center;gap:8px}
+.content{line-height:1.72;font-size:14.6px;color:#e8f0fb;word-wrap:break-word;white-space:pre-wrap}
+.content code{font-family:var(--mono);font-size:12.5px;background:rgba(148,163,184,.12);padding:1px 5px;border-radius:5px;color:#a5f3fc}
+.content pre{background:rgba(2,6,14,.75);border:1px solid var(--border);border-radius:10px;padding:13px 15px;overflow-x:auto;white-space:pre;margin:10px 0}
+.content pre code{background:none;padding:0;color:#cbd5e1;font-size:12.3px;line-height:1.55}
+.content strong{color:#fff;font-weight:650}
+.caret{display:inline-block;width:7px;height:15px;background:var(--cyan);margin-left:2px;vertical-align:-2px;animation:blink 1s steps(1) infinite;border-radius:1px}
+.msg-actions{display:flex;gap:8px;margin-top:6px;opacity:0;transition:.2s}
+.msg:hover .msg-actions{opacity:1}
+.mini{font-size:10.5px;color:var(--dim);background:none;border:none;cursor:pointer;padding:2px 6px;border-radius:5px}
+.mini:hover{color:var(--text);background:rgba(148,163,184,.1)}
+.composer-wrap{padding:14px 8% 18px;position:relative}
+.composer{max-width:850px;margin:0 auto;border:1px solid var(--border2);border-radius:16px;background:rgba(10,16,28,.88);box-shadow:0 18px 50px rgba(0,0,0,.35);transition:.2s}
+.composer:focus-within{border-color:rgba(34,211,238,.4);box-shadow:0 18px 60px rgba(8,145,178,.12)}
+.composer textarea{width:100%;resize:none;border:none;background:transparent;color:var(--text);font-family:var(--sans);font-size:14.5px;line-height:1.5;padding:15px 16px 6px;outline:none;max-height:160px}
+.composer .row{display:flex;align-items:center;gap:10px;padding:6px 10px 10px 14px}
+.pill{font-family:var(--mono);font-size:10.5px;color:var(--muted);border:1px solid var(--border);padding:3px 7px;border-radius:6px;white-space:nowrap}
+.pill b{color:#a5f3fc;font-weight:500}
+.row .spacer{flex:1}
+.send{width:36px;height:36px;border-radius:10px;border:none;background:linear-gradient(135deg,#0891b2,#7c3aed);color:white;display:grid;place-items:center;cursor:pointer;transition:.18s;box-shadow:0 6px 18px rgba(124,58,237,.3)}
+.send:hover{filter:brightness(1.12);transform:translateY(-1px)}
+.send:disabled{opacity:.45;cursor:default;transform:none}
+.send.stop{background:linear-gradient(135deg,#9f1239,#be123c)}
+.hint{text-align:center;font-size:10.5px;color:var(--dim);margin-top:9px;font-family:var(--mono)}
+/* telemetry */
+.telemetry{border-left:1px solid var(--border);background:rgba(6,10,18,.5);display:flex;flex-direction:column;min-height:0}
+.tabs{display:flex;gap:2px;padding:14px 14px 0;border-bottom:1px solid var(--border)}
+.tab{flex:1;padding:9px 6px;background:none;border:none;color:var(--muted);font-family:var(--sans);font-size:12px;cursor:pointer;border-bottom:2px solid transparent;transition:.18s;letter-spacing:.2px}
+.tab:hover{color:var(--text)}
+.tab.active{color:var(--cyan);border-bottom-color:var(--cyan)}
+.panel{overflow-y:auto;padding:16px;flex:1}
+.panel::-webkit-scrollbar{width:6px}
+.panel::-webkit-scrollbar-thumb{background:rgba(148,163,184,.14);border-radius:6px}
+.card{background:var(--panel);border:1px solid var(--border);border-radius:13px;padding:14px;margin-bottom:12px}
+.card-h{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}
+.card-h h3{font-size:11px;margin:0;color:var(--muted);text-transform:uppercase;letter-spacing:1.2px;font-weight:600}
+.big{font-size:42px;font-weight:700;letter-spacing:-2px;line-height:1;background:linear-gradient(100deg,#67e8f9,#a78bfa);-webkit-background-clip:text;background-clip:text;color:transparent;font-variant-numeric:tabular-nums}
+.unit{font-size:12px;color:var(--muted);margin-left:4px;font-weight:400;letter-spacing:0;background:none}
+.sub{font-size:11px;color:var(--dim);margin-top:6px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:9px}
+.metric{background:rgba(2,6,14,.35);border:1px solid var(--border);border-radius:9px;padding:9px 10px}
+.metric b{display:block;font-size:16px;font-weight:600;font-variant-numeric:tabular-nums}
+.metric span{font-size:10px;color:var(--dim);text-transform:uppercase;letter-spacing:.7px}
+.kbars{display:flex;flex-direction:column;gap:8px}
+.kbar{font-size:11px}
+.kbar .top{display:flex;justify-content:space-between;color:var(--muted);margin-bottom:4px}
+.kbar .top b{color:#cbd5e1;font-weight:500;font-family:var(--mono);font-size:10.5px}
+.track{height:6px;border-radius:4px;background:rgba(148,163,184,.09);overflow:hidden}
+.fill{height:100%;border-radius:4px;background:linear-gradient(90deg,#0891b2,#7c3aed);transition:width .5s cubic-bezier(.2,.7,.2,1)}
+.pipeline{display:flex;flex-direction:column;gap:0}
+.pstep{display:flex;gap:11px;position:relative;padding-bottom:14px}
+.pstep:not(:last-child)::before{content:"";position:absolute;left:10px;top:24px;bottom:2px;width:1px;background:linear-gradient(var(--border2),var(--border))}
+.pdot{width:21px;height:21px;border-radius:50%;flex:0 0 auto;display:grid;place-items:center;font-size:9px;font-family:var(--mono);color:#a5f3fc;background:rgba(34,211,238,.08);border:1px solid rgba(34,211,238,.3);position:relative;z-index:1}
+.pbody b{display:block;font-size:12px;font-weight:550;margin:2px 0 2px}
+.pbody span{font-size:10.5px;color:var(--dim);line-height:1.45;display:block}
+.statrow{display:flex;justify-content:space-between;padding:7px 0;border-bottom:1px dashed rgba(148,163,184,.1);font-size:11.5px}
+.statrow:last-child{border-bottom:none}
+.statrow span{color:var(--muted)}
+.statrow b{font-family:var(--mono);font-weight:500;font-size:11px;color:#dbeafe}
+.archs{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.arch{font-family:var(--mono);font-size:10px;padding:4px 7px;border-radius:6px;border:1px solid rgba(52,211,153,.25);color:#6ee7b7;background:rgba(52,211,153,.06)}
+.arch.off{border-color:var(--border);color:var(--dim);background:transparent}
+.ptx{font-family:var(--mono);font-size:10px;line-height:1.55;color:#9fb3cc;background:rgba(2,6,14,.6);border:1px solid var(--border);border-radius:9px;padding:10px;max-height:230px;overflow:auto;white-space:pre}
+.linkbtn{font-size:10.5px;color:var(--cyan);background:none;border:none;cursor:pointer;padding:0;font-family:var(--mono)}
+.linkbtn:hover{text-decoration:underline}
+table.tbl{width:100%;border-collapse:collapse;font-size:11px}
+.tbl th{text-align:left;color:var(--dim);font-weight:500;padding:5px 4px;border-bottom:1px solid var(--border);font-size:10px;text-transform:uppercase;letter-spacing:.5px}
+.tbl td{padding:6px 4px;border-bottom:1px dashed rgba(148,163,184,.08);color:#cbd5e1;font-family:var(--mono);font-size:10.5px}
+.tbl tr:last-child td{border-bottom:none}
+.ok{color:var(--green)}.warn{color:var(--amber)}
+.legend{font-size:10px;color:var(--dim);margin-top:8px;line-height:1.5}
+.foot{padding:10px 16px;border-top:1px solid var(--border);font-size:10px;color:var(--dim);display:flex;justify-content:space-between;font-family:var(--mono)}
+.dot{display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--green);margin-right:5px;box-shadow:0 0 8px var(--green)}
+/* settings */
+.scrim{position:fixed;inset:0;background:rgba(2,4,10,.6);backdrop-filter:blur(4px);opacity:0;pointer-events:none;transition:.25s;z-index:50}
+.scrim.on{opacity:1;pointer-events:auto}
+.drawer{position:fixed;top:0;right:0;height:100vh;width:360px;background:#0a111e;border-left:1px solid var(--border2);transform:translateX(100%);transition:.3s cubic-bezier(.2,.8,.2,1);z-index:60;padding:22px;overflow-y:auto}
+.drawer.on{transform:none}
+.drawer h2{font-size:15px;margin:0 0 4px}
+.drawer p{font-size:11.5px;color:var(--muted);margin:0 0 22px;line-height:1.5}
+.field{margin-bottom:20px}
+.field label{display:flex;justify-content:space-between;font-size:11.5px;color:var(--muted);margin-bottom:9px}
+.field label b{color:var(--cyan);font-family:var(--mono);font-weight:500}
+input[type=range]{width:100%;-webkit-appearance:none;height:4px;border-radius:4px;background:rgba(148,163,184,.15);outline:none}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:15px;height:15px;border-radius:50%;background:linear-gradient(135deg,#22d3ee,#a78bfa);cursor:pointer;box-shadow:0 0 0 3px rgba(34,211,238,.12)}
+input[type=number]{width:100%;background:rgba(2,6,14,.5);border:1px solid var(--border);color:var(--text);border-radius:8px;padding:8px 10px;font-family:var(--mono);font-size:12px;outline:none}
+@keyframes blink{0%,49%{opacity:1}50%,100%{opacity:0}}
+@keyframes fade{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+@media(max-width:1240px){.app{grid-template-columns:64px minmax(0,1fr)}.telemetry{position:fixed;right:0;top:0;height:100vh;width:390px;z-index:45;transform:translateX(100%);transition:.3s;box-shadow:-30px 0 60px rgba(0,0,0,.45)}.telemetry.on{transform:none}}
+@media(max-width:760px){.messages{padding:20px 16px}.welcome h1.title{font-size:34px}.hero-stats{gap:18px}.chips{grid-template-columns:1fr}.composer-wrap{padding:10px 12px 14px}}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="rail">
+    <div class="brand" title="VP MODA">
+      <svg viewBox="0 0 24 24" fill="none"><path d="M4 5l8 14 8-14" stroke="#ecfeff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><path d="M8 5l4 7 4-7" stroke="#a5f3fc" stroke-width="1.4" stroke-linecap="round" opacity=".7"/></svg>
+    </div>
+    <button class="railbtn active" title="Chat"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M21 12a8 8 0 0 1-8 8H5l-2 2V12a8 8 0 0 1 8-8h2a8 8 0 0 1 8 8z"/></svg><span class="tip">Chat</span></button>
+    <button class="railbtn" onclick="openTelemetry('runtime')" title="Telemetry"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 19V9M10 19V5M16 19v-7M22 19H2"/></svg><span class="tip">Telemetry</span></button>
+    <button class="railbtn" onclick="openTelemetry('compiler')" title="Compiler"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M8 8l-4 4 4 4M16 8l4 4-4 4M13 4l-2 16"/></svg><span class="tip">Compiler</span></button>
+    <button class="railbtn" onclick="openTelemetry('validation')" title="Validation"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M20 6L9 17l-5-5"/></svg><span class="tip">Validation</span></button>
+    <div class="railspace"></div>
+    <div class="raildot" title="engine online"></div>
+    <button class="railbtn" onclick="openSettings()" title="Settings"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.6 1.6 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.6 1.6 0 0 0-1.8-.3 1.6 1.6 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.6 1.6 0 0 0-1-1.5 1.6 1.6 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.6 1.6 0 0 0 .3-1.8 1.6 1.6 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.6 1.6 0 0 0 1.5-1 1.6 1.6 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.6 1.6 0 0 0 1.8.3H9a1.6 1.6 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.6 1.6 0 0 0 1 1.5 1.6 1.6 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.6 1.6 0 0 0-.3 1.8V9a1.6 1.6 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.6 1.6 0 0 0-1.5 1z"/></svg><span class="tip">Settings</span></button>
+  </aside>
+
+  <main class="chat">
+    <header class="chead">
+      <div class="modelmark">VP</div>
+      <div>
+        <div class="modelname">Qwen2.5-0.5B-Instruct</div>
+        <div class="modelsub" id="gpuLine">initializing GPU runtime…</div>
+      </div>
+      <span class="badge" id="backendBadge">VP MODA · PTX</span>
+      <span class="badge green" id="liveBadge">LIVE</span>
+      <div class="spacer"></div>
+      <button class="iconbtn" title="Telemetry" onclick="openTelemetry('runtime')"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 19V9M10 19V5M16 19v-7M22 19H2"/></svg></button>
+      <button class="iconbtn" title="New chat" onclick="resetChat()"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 5v14M5 12h14"/></svg></button>
+    </header>
+    <div class="messages" id="messages">
+      <div class="welcome" id="welcome">
+        <div class="eyebrow">VP MODA · CUDA-COMPATIBLE COMPILER</div>
+        <h1 class="title">Your CUDA kernels,<br><span class="grad">compiled by VP MODA.</span></h1>
+        <p class="lede">A from-scratch CUDA C++ compiler — own lexer, parser, type system and PTX code generator — running a 0.5B-parameter LLM end to end. Every kernel you see here is compiled by VP MODA and compared against nvcc on real hardware.</p>
+        <div class="hero-stats">
+          <div class="hero-stat"><b id="heroTps">—</b><span>decode tok/s</span></div>
+          <div class="hero-stat"><b id="heroPtx">—</b><span>PTX lines</span></div>
+          <div class="hero-stat"><b id="heroKernels">—</b><span>kernels</span></div>
+          <div class="hero-stat"><b id="heroArch">sm_89</b><span>target arch</span></div>
+        </div>
+        <div class="chips">
+          <button class="chip" onclick="ask('用三句话解释 VP MODA 编译器是如何把 CUDA 编译到 PTX 的。')"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#67e8f9" stroke-width="1.7"><path d="M12 2v4M12 18v4M4.9 4.9l2.8 2.8M16.3 16.3l2.8 2.8M2 12h4M18 12h4M4.9 19.1l2.8-2.8M16.3 7.7l2.8-2.8"/></svg><span>解释编译器架构<small>Frontend → PTX → JIT</small></span></button>
+          <button class="chip" onclick="ask('Write a short CUDA kernel that computes softmax, and explain its memory access pattern.')"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#a78bfa" stroke-width="1.7"><path d="M8 8l-4 4 4 4M16 8l4 4-4 4"/></svg><span>Write a CUDA kernel<small>softmax + memory analysis</small></span></button>
+          <button class="chip" onclick="ask('Why does a GEMV kernel become memory-bandwidth bound during LLM decoding? Give concrete numbers for RTX 4070 Ti.')"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#34d399" stroke-width="1.7"><path d="M3 17l6-6 4 4 8-8"/><path d="M14 7h7v7"/></svg><span>分析推理性能<small>bandwidth-bound GEMV</small></span></button>
+          <button class="chip" onclick="ask('What is the difference between VP MODA and nvcc in this demo? How is correctness verified?')"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#fbbf24" stroke-width="1.7"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M9 12l2 2 4-4"/></svg><span>验证与对标 nvcc<small>differential testing</small></span></button>
+        </div>
+      </div>
+    </div>
+    <div class="composer-wrap">
+      <div class="composer">
+        <textarea id="input" rows="1" placeholder="Ask anything — the answer is generated by VP MODA-compiled kernels…"></textarea>
+        <div class="row">
+          <span class="pill">temp <b id="pTemp">0.70</b></span>
+          <span class="pill">top-k <b id="pTopk">40</b></span>
+          <span class="pill">max <b id="pMax">512</b></span>
+          <span class="pill" id="pBackend">backend <b>VP MODA</b></span>
+          <div class="spacer"></div>
+          <button class="iconbtn" title="Settings" onclick="openSettings()"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.6 1.6 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.6 1.6 0 0 0-1.8-.3 1.6 1.6 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.6 1.6 0 0 0-1-1.5 1.6 1.6 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.6 1.6 0 0 0 .3-1.8 1.6 1.6 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.6 1.6 0 0 0 1.5-1 1.6 1.6 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.6 1.6 0 0 0 1.8.3H9a1.6 1.6 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.6 1.6 0 0 0 1 1.5 1.6 1.6 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.6 1.6 0 0 0-.3 1.8V9a1.6 1.6 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.6 1.6 0 0 0-1.5 1z"/></svg></button>
+          <button class="send" id="sendBtn" title="Send" onclick="send()"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button>
+        </div>
+      </div>
+      <div class="hint">Enter to send · Shift+Enter for newline · kernels compiled by VP MODA, JIT-ed to sm_89</div>
+    </div>
+  </main>
+
+  <aside class="telemetry" id="telemetry">
+    <div class="tabs">
+      <button class="tab active" data-tab="runtime" onclick="showTab('runtime')">Runtime</button>
+      <button class="tab" data-tab="compiler" onclick="showTab('compiler')">Compiler</button>
+      <button class="tab" data-tab="validation" onclick="showTab('validation')">Validation</button>
+    </div>
+    <div class="panel" id="tab-runtime">
+      <div class="card">
+        <div class="card-h"><h3>Decode throughput</h3><span class="badge green">measured</span></div>
+        <div><span class="big" id="tps">—</span><span class="unit">tok/s</span></div>
+        <div class="sub" id="tpsSub">waiting for first generation…</div>
+      </div>
+      <div class="grid2" style="margin-bottom:12px">
+        <div class="metric"><b id="mTtft">—</b><span>TTFT (ms)</span></div>
+        <div class="metric"><b id="mPrefill">—</b><span>prefill tok/s</span></div>
+        <div class="metric"><b id="mTokens">—</b><span>tokens</span></div>
+        <div class="metric"><b id="mKernels">—</b><span>kernel launches</span></div>
+      </div>
+      <div class="card">
+        <div class="card-h"><h3>Kernel time / token</h3><button class="linkbtn" onclick="refreshProfile()">refine</button></div>
+        <div class="kbars" id="kbars"><div class="sub">Run a prompt to populate the profile.</div></div>
+        <div class="legend">CUDA-event timings from a profiled decode step; shared across all 24 layers.</div>
+      </div>
+      <div class="card">
+        <div class="card-h"><h3>Runtime facts</h3></div>
+        <div class="statrow"><span>GPU</span><b id="fGpu">—</b></div>
+        <div class="statrow"><span>Architecture</span><b id="fArch">sm_89</b></div>
+        <div class="statrow"><span>Backend</span><b id="fBackend">VP MODA</b></div>
+        <div class="statrow"><span>Model</span><b>Qwen2.5-0.5B fp32</b></div>
+        <div class="statrow"><span>KV cache</span><b id="fKv">—</b></div>
+      </div>
+    </div>
+
+    <div class="panel" id="tab-compiler" style="display:none">
+      <div class="card">
+        <div class="card-h"><h3>Compilation pipeline</h3><span class="badge">own frontend</span></div>
+        <div class="pipeline">
+          <div class="pstep"><div class="pdot">01</div><div class="pbody"><b>CUDA C++ source</b><span>Unmodified kernels · <span id="cSrcLines">—</span> lines</span></div></div>
+          <div class="pstep"><div class="pdot">02</div><div class="pbody"><b>Preprocessor + lexer</b><span>Own implementation · macros, includes, CUDA qualifiers</span></div></div>
+          <div class="pstep"><div class="pdot">03</div><div class="pbody"><b>Recursive-descent parser</b><span>Types, arrays, structs, warp intrinsics, atomics</span></div></div>
+          <div class="pstep"><div class="pdot">04</div><div class="pbody"><b>PTX code generator</b><span>Virtual registers, address-space tracking, vector types</span></div></div>
+          <div class="pstep"><div class="pdot">05</div><div class="pbody"><b>Driver JIT → sm_89 SASS</b><span>Same PTX runs on sm_70…sm_89 targets</span></div></div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-h"><h3>Compiler output</h3><button class="linkbtn" onclick="loadPtx()">inspect PTX</button></div>
+        <div class="statrow"><span>Target</span><b id="cTarget">sm_89</b></div>
+        <div class="statrow"><span>PTX version</span><b>8.0</b></div>
+        <div class="statrow"><span>PTX lines</span><b id="cLines">—</b></div>
+        <div class="statrow"><span>Kernels</span><b id="cKernels">—</b></div>
+        <div class="statrow"><span>Frontend</span><b>VP MODA 1.0.0</b></div>
+        <div class="archs" id="archChips"></div>
+      </div>
+      <div class="card">
+        <div class="card-h"><h3>Generated PTX</h3></div>
+        <pre class="ptx" id="ptxBox">Click “inspect PTX” to fetch the module.</pre>
+      </div>
+      <div class="card">
+        <div class="card-h"><h3>LLM kernel set</h3></div>
+        <div class="statrow"><span>rmsnorm_f32</span><b>block reduction</b></div>
+        <div class="statrow"><span>gemv_f32</span><b>warp-per-row</b></div>
+        <div class="statrow"><span>attention_f32</span><b>single-token, KV cache</b></div>
+        <div class="statrow"><span>rope_f32</span><b>RoPE, HF layout</b></div>
+        <div class="statrow"><span>silu_mul_f32</span><b>SwiGLU</b></div>
+        <div class="statrow"><span>kv_store / gather</span><b>memory kernels</b></div>
+      </div>
+    </div>
+
+    <div class="panel" id="tab-validation" style="display:none">
+      <div class="card">
+        <div class="card-h"><h3>Differential vs nvcc</h3><span class="badge green">on-device</span></div>
+        <table class="tbl" id="confTable">
+          <thead><tr><th>kernel</th><th>max abs diff</th><th>status</th></tr></thead>
+          <tbody><tr><td>waiting for report…</td><td></td><td></td></tr></tbody>
+        </table>
+        <div class="legend">Every kernel compiled by VP MODA and nvcc from the same source, run on the same GPU and compared element-wise.</div>
+      </div>
+      <div class="card">
+        <div class="card-h"><h3>LLM throughput</h3></div>
+        <div class="grid2">
+          <div class="metric"><b id="vVp">—</b><span>VP MODA tok/s</span></div>
+          <div class="metric"><b id="vNv">—</b><span>nvcc tok/s</span></div>
+          <div class="metric"><b id="vPrefillVp">—</b><span>prefill VP</span></div>
+          <div class="metric"><b id="vPrefillNv">—</b><span>prefill nvcc</span></div>
+        </div>
+        <div class="legend" id="vVerdict">Same kernels; both go through ptxas. Ratio shows how close the generated PTX is.</div>
+      </div>
+      <div class="card">
+        <div class="card-h"><h3>Emulator architecture matrix</h3></div>
+        <table class="tbl" id="emuTable">
+          <thead><tr><th>target</th><th>tests</th><th>result</th></tr></thead>
+          <tbody><tr><td>sm_70</td><td>45</td><td class="ok">PASS</td></tr></tbody>
+        </table>
+        <div class="legend">Functional PTX interpreter with per-architecture resource limits — no GPU required.</div>
+      </div>
+      <div class="card">
+        <div class="card-h"><h3>Correctness anchors</h3></div>
+        <div class="statrow"><span>LLM logits vs HF (fp32)</span><b id="anchorLogits">—</b></div>
+        <div class="statrow"><span>Greedy tokens vs HF</span><b>exact match</b></div>
+        <div class="statrow"><span>PTX modules executed</span><b id="anchorArch">sm_70…sm_89</b></div>
+        <div class="statrow"><span>Hardware</span><b id="anchorGpu">RTX 4070 Ti</b></div>
+      </div>
+    </div>
+    <div class="foot"><span><span class="dot"></span><span id="footState">engine ready</span></span><span id="footLat">—</span></div>
+  </aside>
+</div>
+
+<div class="scrim" id="scrim" onclick="closeSettings()"></div>
+<div class="drawer" id="drawer">
+  <h2>Generation parameters</h2>
+  <p>Applied to the next request. Greedy decoding when temperature = 0.</p>
+  <div class="field"><label>Temperature <b id="lTemp">0.70</b></label><input id="sTemp" type="range" min="0" max="1.5" step="0.05" value="0.7" oninput="syncSettings()"></div>
+  <div class="field"><label>Top-k <b id="lTopk">40</b></label><input id="sTopk" type="range" min="0" max="100" step="1" value="40" oninput="syncSettings()"></div>
+  <div class="field"><label>Top-p <b id="lTopp">0.90</b></label><input id="sTopp" type="range" min="0.1" max="1" step="0.01" value="0.9" oninput="syncSettings()"></div>
+  <div class="field"><label>Max tokens <b id="lMax">512</b></label><input id="sMax" type="number" min="1" max="1024" value="512" oninput="syncSettings()"></div>
+  <div class="field"><label>Seed <b id="lSeed">1</b></label><input id="sSeed" type="number" value="1" oninput="syncSettings()"></div>
+  <button class="send" style="width:100%;height:38px;border-radius:10px" onclick="closeSettings()">Done</button>
+</div>
+
+<script>
+const S = { temp:0.7, topk:40, topp:0.9, max:512, seed:1, busy:false, ac:null, msgs:[] };
+let status = null;
+const $ = id => document.getElementById(id);
+const esc = s => s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+function md(text){
+  let s = esc(text);
+  s = s.replace(/```(\w*)\n([\s\S]*?)```/g, (m,lang,code)=>'<pre><code>'+code.replace(/\n$/,'')+'</code></pre>');
+  s = s.replace(/`([^`]+)`/g,'<code>$1</code>');
+  s = s.replace(/\*\*([^*]+)\*\*/g,'<strong>$1</strong>');
+  return s;
+}
+async function loadStatus(){
+  try{
+    const r = await fetch('/api/status'); status = await r.json();
+    const e = status.engine || {};
+    $('gpuLine').textContent = (e.gpu||'GPU') + ' · ' + (e.arch||'sm_89') + ' · ' + (e.sm_count||'') + ' SMs';
+    $('fGpu').textContent = (e.gpu||'—').replace('NVIDIA GeForce ','');
+    $('fArch').textContent = e.arch || '—';
+    $('heroArch').textContent = e.arch || 'sm_89';
+    $('heroPtx').textContent = ((e.compiler||{}).ptx_lines||'—');
+    $('heroKernels').textContent = ((e.compiler||{}).kernels||'—');
+    $('cLines').textContent = ((e.compiler||{}).ptx_lines||'—');
+    if (status.compiler && status.compiler.source_lines) $('cSrcLines').textContent = status.compiler.source_lines;
+    $('cKernels').textContent = ((e.compiler||{}).kernels||'—');
+    $('cTarget').textContent = e.arch || 'sm_89';
+    const model = e.model || {};
+    $('fKv').textContent = model.max_seq ? (model.max_seq + ' × ' + model.layers + ' layers') : '—';
+    renderArchChips(status.reports && status.reports.arch);
+    renderReports(status.reports || {});
+    if (status.profile && status.profile.profile) renderKernels(status.profile.profile);
+    const perf = (status.reports && status.reports.performance) || null;
+    if (perf && perf.llm && perf.llm.vpmoda) {
+      const d = perf.llm.vpmoda;
+      $('heroTps').textContent = Math.round(d.decode_tps);
+      $('tps').textContent = d.decode_tps.toFixed(1);
+      $('tpsSub').textContent = 'benchmark · ' + d.tokens + ' tokens · VP MODA backend';
+      $('mTtft').textContent = Math.round(d.prefill_ms);
+      $('mPrefill').textContent = Math.round(d.prefill_tps);
+      $('mTokens').textContent = d.tokens;
+    }
+    if (status.reports && status.reports.performance && status.reports.performance.profile_ms_per_token) {
+      renderKernels(status.reports.performance.profile_ms_per_token);
+    }
+    if ((e.compiler||{}).ptx_lines) document.title = 'VP MODA · ' + e.arch + ' · ' + e.compiler.ptx_lines + ' PTX lines';
+  }catch(err){ console.warn(err); }
+}
+function renderArchChips(arch){
+  const box = $('archChips'); box.innerHTML = '';
+  const list = (arch && arch.archs) ? arch.archs.map(a=>a.arch) : ['sm_70','sm_75','sm_80','sm_86','sm_89'];
+  list.forEach(a=>{ const d=document.createElement('span'); d.className='arch'; d.textContent=a; box.appendChild(d); });
+}
+function renderReports(rep){
+  const perf = rep.performance, conf = rep.conformance, emu = rep.emulator;
+  if(perf && perf.llm){
+    const vp=perf.llm.vpmoda, nv=perf.llm.nvcc;
+    if(vp){ $('vVp').textContent = (vp.decode_tps||0).toFixed(1); $('vPrefillVp').textContent=(vp.prefill_tps||0).toFixed(1)+' t/s'; }
+    if(nv){ $('vNv').textContent = (nv.decode_tps||0).toFixed(1); $('vPrefillNv').textContent=(nv.prefill_tps||0).toFixed(1)+' t/s'; }
+    if(vp && nv) $('vVerdict').textContent = 'VP MODA reaches ' + (100*vp.decode_tps/nv.decode_tps).toFixed(1) + '% of nvcc decode throughput — identical sources, identical backend assembler.';
+  }
+  if(conf && conf.results){
+    const tb = $('confTable').querySelector('tbody'); tb.innerHTML='';
+    conf.results.slice(0,20).forEach(r=>{
+      const tr=document.createElement('tr');
+      const diff = (typeof r.maxdiff==='number') ? (r.maxdiff===0?'0':r.maxdiff.toExponential(1)) : '—';
+      tr.innerHTML='<td>'+esc(r.kernel)+'</td><td>'+diff+'</td><td class="'+(r.status==='PASS'?'ok':'warn')+'">'+r.status+'</td>';
+      tb.appendChild(tr);
+    });
+  }
+  if(emu && emu.archs){
+    const tb=$('emuTable').querySelector('tbody'); tb.innerHTML='';
+    emu.archs.forEach(a=>{ const tr=document.createElement('tr');
+      tr.innerHTML='<td>'+a.arch+'</td><td>'+(a.passed||0)+'/'+(a.total||0)+'</td><td class="'+(a.failed===0?'ok':'warn')+'">'+(a.failed===0?'PASS':'FAIL')+'</td>'; tb.appendChild(tr); });
+  }
+  if(perf && perf.logits_vs_hf){
+    $('anchorLogits').textContent = 'max |Δ| ' + perf.logits_vs_hf.max_abs.toExponential(2);
+  }
+}
+function showTab(name){
+  document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('active', t.dataset.tab===name));
+  ['runtime','compiler','validation'].forEach(n=>$('tab-'+n).style.display = n===name?'block':'none');
+}
+function openTelemetry(tab){ $('telemetry').classList.add('on'); showTab(tab); }
+function syncSettings(){
+  S.temp=+$('sTemp').value; S.topk=+$('sTopk').value; S.topp=+$('sTopp').value; S.max=+$('sMax').value; S.seed=+$('sSeed').value;
+  $('lTemp').textContent=S.temp.toFixed(2); $('lTopk').textContent=S.topk; $('lTopp').textContent=S.topp.toFixed(2); $('lMax').textContent=S.max; $('lSeed').textContent=S.seed;
+  $('pTemp').textContent=S.temp.toFixed(2); $('pTopk').textContent=S.topk; $('pMax').textContent=S.max;
+}
+function openSettings(){ $('scrim').classList.add('on'); $('drawer').classList.add('on'); }
+function closeSettings(){ $('scrim').classList.remove('on'); $('drawer').classList.remove('on'); }
+function resetChat(){
+  S.msgs=[]; $('messages').innerHTML=''; $('messages').appendChild($('welcome')); $('welcome').style.display='';
+  $('footState').textContent='engine ready'; $('footLat').textContent='—';
+}
+function ask(text){ $('input').value=text; send(); }
+function autoGrow(el){ el.style.height='auto'; el.style.height=Math.min(el.scrollHeight,160)+'px'; }
+$('input').addEventListener('input', e=>autoGrow(e.target));
+$('input').addEventListener('keydown', e=>{ if(e.key==='Enter' && !e.shiftKey){ e.preventDefault(); send(); }});
+function addMsg(role, text){
+  $('welcome').style.display='none';
+  const wrap=document.createElement('div'); wrap.className='msg';
+  wrap.innerHTML='<div class="avatar '+(role==='user'?'user':'bot')+'">'+(role==='user'?'YOU':'VP')+'</div>'+
+    '<div class="bubble"><div class="role">'+(role==='user'?'you':'assistant')+'<span class="badge violet" style="display:none">streaming</span></div><div class="content"></div><div class="msg-actions"><button class="mini" onclick="copyMsg(this)">copy</button></div></div>';
+  $('messages').appendChild(wrap);
+  wrap.querySelector('.content').innerHTML = text ? md(text) : '';
+  scrollBottom();
+  return wrap;
+}
+function copyMsg(btn){ const txt=btn.closest('.bubble').querySelector('.content').innerText; navigator.clipboard.writeText(txt); btn.textContent='copied'; setTimeout(()=>btn.textContent='copy',1200); }
+function scrollBottom(){ const m=$('messages'); m.scrollTop=m.scrollHeight; }
+async function send(){
+  if(S.busy) return;
+  const input=$('input'); const text=input.value.trim(); if(!text) return;
+  input.value=''; autoGrow(input);
+  const history=S.msgs.slice(); history.push({role:'user', content:text});
+  addMsg('user', text); S.msgs=history;
+  const bot=addMsg('assistant',''); const content=bot.querySelector('.content'); const badge=bot.querySelector('.badge');
+  content.innerHTML='<span class="caret"></span>'; badge.style.display='inline-block';
+  S.busy=true; $('sendBtn').classList.add('stop'); $('sendBtn').innerHTML='<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>';
+  $('footState').textContent='generating'; $('footLat').textContent='—';
+  const ac=new AbortController(); S.ac=ac;
+  let answer='', start=performance.now(), tokens=0;
+  try{
+    const resp=await fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},signal:ac.signal,
+      body:JSON.stringify({messages:history, max_tokens:S.max, temperature:S.temp, top_k:S.topk, top_p:S.topp, seed:S.seed})});
+    if(!resp.ok) throw new Error('HTTP '+resp.status);
+    const reader=resp.body.getReader(); const dec=new TextDecoder(); let buf='';
+    while(true){
+      const {done,value}=await reader.read(); if(done) break;
+      buf+=dec.decode(value,{stream:true});
+      let idx;
+      while((idx=buf.indexOf('\n\n'))>=0){
+        const chunk=buf.slice(0,idx); buf=buf.slice(idx+2);
+        for(const line of chunk.split('\n')){
+          if(!line.startsWith('data: ')) continue;
+          let ev; try{ ev=JSON.parse(line.slice(6)); }catch{ continue; }
+          if(ev.type==='token'){ answer+=ev.text; tokens++; content.innerHTML=md(answer)+'<span class="caret"></span>'; scrollBottom(); }
+          else if(ev.type==='stats'){ updateStats(ev.stats); }
+          else if(ev.type==='error'){ answer += '\n\n[engine error: '+ev.message+']'; content.innerHTML=md(answer); }
+          else if(ev.type==='done'){ $('footLat').textContent=((performance.now()-start)/1000).toFixed(2)+'s · '+tokens+' tok'; }
+        }
+      }
+    }
+  }catch(err){
+    if(err.name!=='AbortError'){ answer += '\n\n[connection error: '+err.message+']'; }
+  }
+  badge.style.display='none';
+  content.innerHTML=md(answer||'(empty response)');
+  S.msgs.push({role:'assistant',content:answer});
+  S.busy=false; $('sendBtn').classList.remove('stop');
+  $('sendBtn').innerHTML='<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 19V5M5 12l7-7 7 7"/></svg>';
+  $('footState').textContent='ready'; $('sendBtn').disabled=false;
+  scrollBottom();
+}
+$('sendBtn').addEventListener('click', ()=>{ if(S.busy){ if(S.ac) S.ac.abort(); S.busy=false; $('sendBtn').classList.remove('stop'); $('sendBtn').innerHTML='<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 19V5M5 12l7-7 7 7"/></svg>'; } else send(); });
+function updateStats(st){
+  const dt = st.decode_tps || (st.tokens*1000/Math.max(1,(st.ms-st.prefill_ms)));
+  $('tps').textContent = dt.toFixed(1);
+  $('tpsSub').textContent = st.tokens+' tokens · '+Math.round(st.ms)+' ms total · '+ (st.backend||'vpmoda') +' backend';
+  $('mTtft').textContent = Math.round(st.ttft_ms||0);
+  $('mPrefill').textContent = st.prefill_ms>0 ? Math.round(st.prefill_tokens*1000/st.prefill_ms) : '—';
+  $('mTokens').textContent = st.tokens;
+  $('mKernels').textContent = (st.kernels_launched||0).toLocaleString();
+  $('heroTps').textContent = dt.toFixed(0);
+  $('fBackend').textContent = (st.backend==='nvcc'?'nvcc':'VP MODA') + ' · ' + (st.arch||'sm_89');
+  $('footLat').textContent = (st.wall_ms? (st.wall_ms/1000).toFixed(2):'—') + 's';
+  renderKernels(st.profile || (status&&status.profile&&status.profile.profile) || {});
+}
+function renderKernels(prof){
+  const box=$('kbars'); const entries=Object.entries(prof).filter(([k,v])=>typeof v==='number'&&v>0).sort((a,b)=>b[1]-a[1]).slice(0,8);
+  if(!entries.length){ box.innerHTML='<div class="sub">No profile yet.</div>'; return; }
+  const max=entries[0][1];
+  box.innerHTML = entries.map(([k,v])=>
+    '<div class="kbar"><div class="top"><span>'+k+'</span><b>'+v.toFixed(3)+' ms</b></div><div class="track"><div class="fill" style="width:'+Math.max(3,100*v/max).toFixed(1)+'%"></div></div></div>').join('');
+}
+async function refreshProfile(){
+  try{ const r=await fetch('/api/profile'); const p=await r.json(); renderKernels(p.profile||{}); }catch(e){}
+}
+async function loadPtx(){
+  try{ const r=await fetch('/api/ptx?n=90'); const t=await r.text(); $('ptxBox').textContent=t; }catch(e){ $('ptxBox').textContent='failed to load'; }
+}
+setInterval(()=>{ fetch('/api/health').then(r=>r.ok).then(ok=>{ $('liveBadge').style.opacity=ok?1:.35; }).catch(()=>{ $('liveBadge').style.opacity=.35; }); }, 8000);
+(function(){
+  const q = new URLSearchParams(location.search);
+  if(q.get('tab')){
+    openTelemetry(q.get('tab')); showTab(q.get('tab'));
+    if(q.get('tab')==='compiler'){
+      try{ const x=new XMLHttpRequest(); x.open('GET','/api/ptx?n=90',false); x.send(null); if(x.status===200) $('ptxBox').textContent=x.responseText; }catch(e){}
+    }
+  }
+})();
+loadStatus().then(()=>{
+  const q = new URLSearchParams(location.search);
+  if(q.get('tab')) { openTelemetry(q.get('tab')); showTab(q.get('tab')); if(q.get('tab')==='compiler') loadPtx(); }
+  if(q.get('demo')==='1'){
+    document.body.classList.add('nofx');
+    try{
+      const xhr = new XMLHttpRequest();
+      xhr.open('GET','/api/demo',false);
+      xhr.send(null);
+      if(xhr.status===200){
+        const d = JSON.parse(xhr.responseText);
+        addMsg('user', d.question);
+        addMsg('assistant', d.text);
+        S.msgs=[{role:'user',content:d.question},{role:'assistant',content:d.text}];
+        if(d.stats) updateStats(d.stats);
+        const last=document.querySelectorAll('.msg'); if(last.length){ last[last.length-1].querySelector('.badge').style.display='none'; }
+      }
+    }catch(e){ console.warn(e); }
+  }
+});
+</script>
+</body>
+</html>

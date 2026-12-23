@@ -1,0 +1,14 @@
+* text=auto
+
+# 脚本以 LF 落盘，否则 Windows 克隆后 bash 无法执行
+*.sh text eol=lf
+*.py text eol=lf
+*.cpp text eol=lf
+*.cu text eol=lf
+*.h text eol=lf
+*.md text eol=lf
+
+# 二进制
+bin/* binary
+*.cubin binary
+*.json binary

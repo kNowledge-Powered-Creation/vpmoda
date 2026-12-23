@@ -1,0 +1,15 @@
+# 构建产物
+build/
+*.o
+*.obj
+
+# 下载/转换的模型权重（约 1.9 GB，用 models/fetch_model.sh 生成）
+models/qwen/*.bin
+models/*.bin
+
+# Python
+__pycache__/
+*.pyc
+
+# 运行产物
+*.log
